@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>EduPortal Roles UI (Delete + Clear Result)</title>
+<style>
+  :root{
+    --pri: #2e7d32;
+    --sec: #256c28;
+    --bg: #f5fbff;
+    --card:#fff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:#222;line-height:1.45}
+  header{background:var(--pri);color:#fff;padding:16px;text-align:center;transition:background 0.3s;}
+  header h1{margin:0;font-size:1.6rem}
+  nav{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;background:var(--sec);padding:8px;transition:background 0.3s;}
+  nav a{color:#fff;text-decoration:none;font-weight:bold;padding:8px 12px;border-radius:8px}
+  nav a:hover{background:rgba(255,255,255,.15)}
+  .container{max-width:1000px;margin:18px auto;padding:0 14px}
+  .card{background:var(--card);border-radius:12px;box-shadow:0 4px 14px rgba(0,0,0,.08);padding:16px;margin-bottom:14px}
+  h2{color:var(--pri);margin-top:0;transition:color 0.3s;}
+  label{display:block;margin:8px 0 4px}
+  input, select{width:100%;padding:8px;border:1px solid #ccc;border-radius:8px}
+  button{background:var(--pri);color:#fff;border:none;border-radius:10px;padding:10px 14px;cursor:pointer;font-weight:bold;transition:background 0.3s;}
+  button.ghost{background:#eee;color:#333}
+  .list{margin-top:8px}
+  .item{border:1px solid #ddd;border-radius:8px;padding:8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+  iframe{width:100%;height:80vh;border:1px solid #ddd;border-radius:10px}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{border:1px solid #ddd;padding:8px;text-align:center}
+  th{background:#f0f5ff}
+  .muted{color:#666;font-size:.9rem}
+  #roleSelect{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:40px}
+</style>
+</head>
+<body>
+<header id="mainHeader">
+  <h1>🌟 EduPortal – Chọn vai trò 🌟</h1>
+  <div class="muted">Giáo viên quản lý – Học sinh chỉ làm bài</div>
+</header>
+
+<div class="container" id="roleSelect">
+  <button onclick="enterTeacher()">👩‍🏫 Tôi là Giáo viên</button>
+  <button onclick="enterStudent()">👦 Tôi là Học sinh</button>
+</div>
+
+<div class="container" id="teacherUI" style="display:none">
+  <section class="card">
+    <h2>👩‍🏫 Giáo viên</h2>
+    <label>Tên lớp</label>
+    <input id="className" type="text" placeholder="VD: 5A"/>
+    <button onclick="addClass()">Thêm lớp</button>
+    <div class="list" id="classList"></div>
+    <hr/>
+    <h3>Tạo bài tập ngoài (Storyline link)</h3>
+    <label>Chọn lớp</label>
+    <select id="assignClass"></select>
+    <label>Tiêu đề</label>
+    <input id="assignTitle" type="text" placeholder="VD: Bài 7 - Lịch sử Địa lí"/>
+    <label>Link (https://...)</label>
+    <input id="assignURL" type="text" placeholder="https://.../story.html"/>
+    <button onclick="createAssignment()">Tạo bài</button>
+    <div class="list" id="assignmentList"></div>
+  </section>
+  <section class="card">
+    <h2>📊 Kết quả</h2>
+    <label>Lớp</label>
+    <select id="resClass"></select>
+    <label>Bài</label>
+    <select id="resAssignment"></select>
+    <button onclick="renderResults()">Xem</button>
+    <div id="resArea"></div>
+  </section>
+</div>
+
+<div class="container" id="studentUI" style="display:none">
+  <section class="card">
+    <h2>👦 Học sinh</h2>
+    <label>Chọn lớp</label>
+    <select id="doClass"></select>
+    <label>Chọn bài</label>
+    <select id="doAssignment"></select>
+    <label>Tên học sinh</label>
+    <input id="studentName" type="text" placeholder="Tên của em"/>
+    <button onclick="loadAssignment()">Mở bài</button>
+    <div id="doArea" style="margin-top:10px"></div>
+  </section>
+</div>
+
+<script>
+const DBKEY='eduportal_roles_ui_v1';
+const $=id=>document.getElementById(id);
+const uid=()=>Math.random().toString(36).slice(2)+Date.now().toString(36);
+const now=()=>new Date().toLocaleString();
+const save=()=>localStorage.setItem(DBKEY, JSON.stringify(db));
+const load=()=>JSON.parse(localStorage.getItem(DBKEY)||'{"classes":[],"assignments":[],"submissions":[]}');
+let db=load();
+let currentResult=null;
+
+// đổi theme theo vai trò
+function switchTheme(role){
+  const header=$('mainHeader');
+  if(role==="teacher"){
+    document.documentElement.style.setProperty('--pri','#2e7d32');
+    document.documentElement.style.setProperty('--sec','#256c28');
+    header.innerHTML='<h1>👩‍🏫 EduPortal – Giáo viên</h1><div class="muted">Quản lý lớp & kết quả</div>';
+  } else {
+    document.documentElement.style.setProperty('--pri','#1565c0');
+    document.documentElement.style.setProperty('--sec','#0d47a1');
+    header.innerHTML='<h1>👦 EduPortal – Học sinh</h1><div class="muted">Làm bài và gửi kết quả</div>';
+  }
+}
+
+function enterTeacher(){
+  const pw=prompt("Nhập mật khẩu giáo viên (gợi ý: gv123):");
+  if(pw==="gv123"){
+    $('roleSelect').style.display='none';
+    $('teacherUI').style.display='block';
+    switchTheme("teacher");
+    render();
+  } else {
+    alert("Sai mật khẩu!");
+  }
+}
+function enterStudent(){
+  $('roleSelect').style.display='none';
+  $('studentUI').style.display='block';
+  switchTheme("student");
+  render();
+}
+
+// Lắng nghe dữ liệu từ Storyline
+window.addEventListener("message", function(e){
+  if(e.data && e.data.type==="story_result"){
+    currentResult={
+      correct: e.data.correct,
+      total: e.data.total,
+      scorePercent: e.data.scorePercent
+    };
+    console.log("Nhận kết quả từ Storyline:", currentResult);
+    alert("✅ Hệ thống đã nhận kết quả từ bài làm!");
+  }
+});
+
+// Quản lý lớp
+function addClass(){
+  const name=$('className').value.trim();
+  if(!name) return alert('Nhập tên lớp');
+  db.classes.push({id:uid(),name});
+  save(); render();
+  $('className').value='';
+}
+function deleteClass(classId){
+  if(!confirm("Xoá lớp này và toàn bộ dữ liệu liên quan?")) return;
+  db.classes = db.classes.filter(c=>c.id!==classId);
+  db.assignments = db.assignments.filter(a=>a.classId!==classId);
+  db.submissions = db.submissions.filter(s=>s.classId!==classId);
+  save(); render();
+}
+
+// Quản lý bài
+function createAssignment(){
+  const classId=$('assignClass').value;
+  const title=$('assignTitle').value.trim();
+  const url=$('assignURL').value.trim();
+  if(!classId||!title||!url) return alert('Điền đủ thông tin');
+  db.assignments.push({id:uid(),classId,title,url,createdAt:now()});
+  save(); render();
+  $('assignTitle').value=''; $('assignURL').value='';
+}
+function deleteAssignment(aId){
+  if(!confirm("Xoá bài này và toàn bộ kết quả liên quan?")) return;
+  db.assignments = db.assignments.filter(a=>a.id!==aId);
+  db.submissions = db.submissions.filter(s=>s.assignmentId!==aId);
+  save(); render();
+}
+
+// Học sinh làm bài
+function loadAssignment(){
+  const classId=$('doClass').value;
+  const aId=$('doAssignment').value;
+  const student=$('studentName').value.trim();
+  if(!classId||!aId||!student) return alert('Điền đủ thông tin');
+  const a=db.assignments.find(x=>x.id===aId);
+  const area=$('doArea'); area.innerHTML='';
+  if(!a) return;
+  area.innerHTML=`<h3>${a.title}</h3><iframe src="${a.url}"></iframe>
+  <button style="margin-top:10px" onclick="markDone('${a.id}','${classId}','${student}')">Em đã hoàn thành</button>`;
+}
+function markDone(aId,classId,student){
+  db.submissions.push({
+    id:uid(),
+    assignmentId:aId,
+    classId,
+    student,
+    time:now(),
+    result: currentResult || null
+  });
+  save();
+  alert('Đã ghi nhận hoàn thành!');
+  currentResult=null;
+}
+
+// Xem kết quả
+function renderResults(){
+  const classId=$('resClass').value;
+  const aId=$('resAssignment').value;
+  const subs=db.submissions.filter(s=>s.classId===classId && s.assignmentId===aId);
+  const box=$('resArea'); box.innerHTML='';
+  if(subs.length===0){ 
+    box.innerHTML='<div class="muted">Chưa có bài nộp.</div>'; 
+    return;
+  }
+  let html='<table><tr><th>Học sinh</th><th>Thời gian</th><th>Kết quả</th></tr>';
+  subs.forEach(s=>{
+    let res="-";
+    if(s.result){
+      res=`${s.result.points}/${s.result.maxPoints} điểm (${s.result.scorePercent}%)`;
+    }
+    html+=`<tr><td>${s.student}</td><td>${s.time}</td><td>${res}</td></tr>`;
+  });
+  html+='</table>'; 
+  box.innerHTML=html;
+}
+
+// Render danh sách
+function render(){
+  $('classList').innerHTML=db.classes.map(c=>
+    `<div class="item">${c.name} <button onclick="deleteClass('${c.id}')">🗑 Xoá</button></div>`
+  ).join('')||'<div class="muted">Chưa có lớp</div>';
+  
+  $('assignmentList').innerHTML=db.assignments.map(a=>
+    `<div class="item">${a.title} (lớp ${db.classes.find(c=>c.id===a.classId)?.name||"?"}) <button onclick="deleteAssignment('${a.id}')">🗑 Xoá</button></div>`
+  ).join('')||'<div class="muted">Chưa có bài</div>';
+
+  const selClass=[$('assignClass'),$('doClass'),$('resClass')];
+  selClass.forEach(sel=> sel.innerHTML=db.classes.map(c=>`<option value="${c.id}">${c.name}</option>`).join(''));
+
+  $('doAssignment').innerHTML=db.assignments.filter(a=>a.classId===$('doClass').value).map(a=>`<option value="${a.id}">${a.title}</option>`).join('');
+  $('resAssignment').innerHTML=db.assignments.filter(a=>a.classId===$('resClass').value).map(a=>`<option value="${a.id}">${a.title}</option>`).join('');
+}
+render();
+</script>
+</body>
+</html>
